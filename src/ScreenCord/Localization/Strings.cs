@@ -107,14 +107,72 @@ public static class Strings
     public static string UseWithoutAccount => T("Usar sem conta (só salas locais)", "Use without an account (local rooms only)", "Usar sin cuenta (solo salas locales)");
     public static string LocalNamePlaceholder => T("Seu nome nas salas locais", "Your name in local rooms", "Tu nombre en las salas locales");
     public static string WaitingForBrowser => T("Aguardando a autorização no navegador…", "Waiting for authorization in the browser…", "Esperando la autorización en el navegador…");
-    public static string LoginHint => T(
-        "Entre com a sua conta do Discord para assistir e compartilhar telas com seus amigos.",
-        "Sign in with your Discord account to watch and share screens with your friends.",
-        "Inicia sesión con tu cuenta de Discord para ver y compartir pantallas con tus amigos.");
     public static string EnterLocalName => T(
         "Digite um nome para os outros verem nas salas locais.",
         "Enter a name for others to see in local rooms.",
         "Escribe un nombre para que los demás lo vean en las salas locales.");
+
+    // Conta com e-mail (sem Discord)
+    public static string SignInWithEmail => T("Entrar com e-mail", "Sign in with email", "Entrar con correo");
+    public static string EmailSignInTitle => T("Entrar com e-mail", "Sign in with email", "Entrar con correo");
+    public static string EmailRegisterTitle => T("Criar conta", "Create account", "Crear cuenta");
+    public static string EmailVerifyTitle => T("Confirme seu e-mail", "Confirm your email", "Confirma tu correo");
+    public static string EmailForgotTitle => T("Recuperar a senha", "Reset your password", "Recuperar la contraseña");
+    public static string EmailSignIn => T("Entrar", "Sign in", "Entrar");
+    public static string EmailCreateAccount => T("Criar conta", "Create account", "Crear cuenta");
+    public static string EmailConfirm => T("Confirmar", "Confirm", "Confirmar");
+    public static string EmailSendCode => T("Enviar código", "Send code", "Enviar código");
+    public static string EmailChangePassword => T("Trocar a senha", "Change password", "Cambiar la contraseña");
+    public static string EmailNamePlaceholder => T("Seu nome", "Your name", "Tu nombre");
+    public static string EmailUsernamePlaceholder => T("Nome de usuário", "Username", "Nombre de usuario");
+    public static string EmailAddressPlaceholder => T("E-mail", "Email", "Correo electrónico");
+    public static string EmailLoginPlaceholder => T("E-mail ou nome de usuário", "Email or username", "Correo o nombre de usuario");
+    public static string EmailPasswordPlaceholder => T("Senha", "Password", "Contraseña");
+    public static string ShowPassword => T("Mostrar a senha", "Show password", "Mostrar la contraseña");
+    public static string HidePassword => T("Esconder a senha", "Hide password", "Ocultar la contraseña");
+    public static string EmailCreatePasswordPlaceholder => T("Senha (8 caracteres ou mais)", "Password (8+ characters)", "Contraseña (8 caracteres o más)");
+    public static string EmailNewPasswordPlaceholder => T("Senha nova (8 caracteres ou mais)", "New password (8+ characters)", "Contraseña nueva (8 caracteres o más)");
+    public static string EmailCodePlaceholder => T("Código de 6 dígitos", "6-digit code", "Código de 6 dígitos");
+    public static string EmailCreateAccountLink => T("Não tem conta? Criar conta", "No account? Create one", "¿No tienes cuenta? Crear cuenta");
+    public static string EmailForgotPassword => T("Esqueci a senha", "Forgot password", "Olvidé la contraseña");
+    public static string EmailResendCode => T("Reenviar código", "Resend code", "Reenviar código");
+    public static string EmailCodeSentFormat => T(
+        "Enviamos um código para o e-mail de {0}. Confira também o spam.",
+        "We sent a code to the email of {0}. Check your spam folder too.",
+        "Enviamos un código al correo de {0}. Revisa también el spam.");
+    public static string EmailCodeResentFormat => T(
+        "Se houver uma conta para {0}, um código novo chega em instantes.",
+        "If there is an account for {0}, a new code will arrive shortly.",
+        "Si hay una cuenta para {0}, un código nuevo llegará en breve.");
+    public static string EmailFillAllFields => T("Preencha todos os campos.", "Fill in all fields.", "Completa todos los campos.");
+    public static string EmailInvalidName => T("Digite seu nome (até 32 caracteres).", "Enter your name (up to 32 characters).", "Escribe tu nombre (hasta 32 caracteres).");
+    public static string EmailInvalidUsername => T(
+        "O nome de usuário precisa ter de 2 a 32 caracteres: letras sem acento, números, _ e ponto.",
+        "The username needs 2 to 32 characters: letters without accents, numbers, _ and dot.",
+        "El nombre de usuario necesita de 2 a 32 caracteres: letras sin tilde, números, _ y punto.");
+    public static string EmailInvalidAddress => T("E-mail inválido.", "Invalid email.", "Correo no válido.");
+    public static string EmailInvalidPassword => T(
+        "A senha precisa ter de 8 a 128 caracteres.",
+        "The password needs 8 to 128 characters.",
+        "La contraseña necesita de 8 a 128 caracteres.");
+    public static string EmailInvalidCode => T(
+        "Código incorreto ou vencido. Confira ou peça outro.",
+        "Wrong or expired code. Check it or ask for a new one.",
+        "Código incorrecto o vencido. Revísalo o pide otro.");
+    public static string EmailWrongCredentials => T("E-mail, nome de usuário ou senha incorretos.", "Wrong email, username or password.", "Correo, nombre de usuario o contraseña incorrectos.");
+    public static string EmailAccountLocked => T(
+        "Muitas tentativas com a senha errada. Tente de novo em alguns minutos ou recupere a senha.",
+        "Too many wrong passwords. Try again in a few minutes or reset your password.",
+        "Demasiados intentos con la contraseña incorrecta. Inténtalo en unos minutos o recupera la contraseña.");
+    public static string EmailTaken => T(
+        "Já existe uma conta com este e-mail. Entre ou recupere a senha.",
+        "There is already an account with this email. Sign in or reset your password.",
+        "Ya existe una cuenta con este correo. Entra o recupera la contraseña.");
+    public static string EmailUsernameTaken => T("Este nome de usuário já está em uso. Escolha outro.", "This username is taken. Choose another.", "Este nombre de usuario ya está en uso. Elige otro.");
+    public static string EmailUnavailable => T(
+        "O envio de e-mails não está disponível agora. Tente mais tarde.",
+        "Sending emails is not available right now. Try again later.",
+        "El envío de correos no está disponible ahora. Inténtalo más tarde.");
 
     // Cabeçalho da conta
     public static string Friends => T("Amigos", "Friends", "Amigos");

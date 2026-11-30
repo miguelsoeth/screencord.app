@@ -29,19 +29,29 @@ public sealed class CentralApiClient
     private readonly ILogger<CentralApiClient> _logger;
     private readonly SemaphoreSlim _loginGate = new(1, 1);
 
+    private readonly IEmailSessionStore? _emailSessions;
+
     private string? _apiToken;
 
     public CentralApiClient(
         IHttpClientFactory httpClientFactory,
         ISessionManager session,
         IOptions<ApiOptions> options,
-        ILogger<CentralApiClient> logger)
+        ILogger<CentralApiClient> logger,
+        IEmailSessionStore? emailSessions = null)
     {
         _httpClientFactory = httpClientFactory;
         _session = session;
         _options = options;
         _logger = logger;
+        _emailSessions = emailSessions;
     }
+
+    /// <summary>
+    /// A sessão é de uma conta com e-mail: o token vem do <see cref="IEmailSessionStore"/> (não há como refazer o login
+    /// sozinho) e um 401 encerra a sessão em vez de tentar de novo.
+    /// </summary>
+    public bool IsEmailSession { get; private set; }
 
     public Uri BaseUri => _options.Value.GetBaseUri();
 
@@ -76,6 +86,13 @@ public sealed class CentralApiClient
             }
 
             using var response = await SendCoreAsync(request, cancellationToken).ConfigureAwait(false);
+
+            // Conta com e-mail: sem a senha não há como entrar de novo; a sessão salva deixa de valer.
+            if (response.StatusCode == HttpStatusCode.Unauthorized && IsEmailSession)
+            {
+                await ForgetEmailSessionAsync(token).ConfigureAwait(false);
+                throw Error(DiscordErrorKind.Unauthorized, "A API central recusou a sessão.", status: response.StatusCode);
+            }
 
             // Sessão da API vencida ou revogada: refaz o login na API uma vez, sem envolver o usuário.
             if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
@@ -112,6 +129,15 @@ public sealed class CentralApiClient
             if (_apiToken is { } existing)
             {
                 return existing;
+            }
+
+            // Conta com e-mail: a sessão salva é o próprio token da API.
+            if (await LoadEmailSessionAsync(cancellationToken).ConfigureAwait(false) is { } email)
+            {
+                _apiToken = email.Token;
+                CurrentUserId = email.UserId;
+                IsEmailSession = true;
+                return email.Token;
             }
 
             var discordToken = await _session.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
@@ -159,10 +185,91 @@ public sealed class CentralApiClient
     /// <summary>Descarta o token se ele ainda for o atual (a API o recusou).</summary>
     public void InvalidateToken(string token) => Interlocked.CompareExchange(ref _apiToken, null, token);
 
+    /// <summary>Há uma sessão salva de conta com e-mail, ainda dentro da validade.</summary>
+    public async Task<bool> HasEmailSessionAsync(CancellationToken cancellationToken = default) =>
+        await LoadEmailSessionAsync(cancellationToken).ConfigureAwait(false) is not null;
+
+    /// <summary>Guarda a sessão que a API abriu para a conta com e-mail (login, confirmação ou troca de senha).</summary>
+    public async Task StartEmailSessionAsync(LoginResponse login, CancellationToken cancellationToken = default)
+    {
+        if (_emailSessions is null)
+        {
+            throw Error(DiscordErrorKind.Configuration, "Contas com e-mail não estão disponíveis neste modo.");
+        }
+
+        if (string.IsNullOrEmpty(login.Token) || login.User is null || login.User.Id == Guid.Empty)
+        {
+            throw Error(DiscordErrorKind.InvalidResponse, "A API central não retornou um token de sessão.");
+        }
+
+        await _emailSessions.SaveAsync(new EmailSession(login.Token, login.ExpiresAtUtc, login.User.Id), cancellationToken).ConfigureAwait(false);
+        await _loginGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _apiToken = login.Token;
+            CurrentUserId = login.User.Id;
+            IsEmailSession = true;
+        }
+        finally
+        {
+            _loginGate.Release();
+        }
+
+        _logger.LogInformation("Sessão da conta com e-mail iniciada; válida até {ExpiresAtUtc:O}.", login.ExpiresAtUtc);
+    }
+
+    /// <summary>
+    /// <c>POST</c> sem sessão (rotas <c>/auth/email/*</c>). Qualquer recusa da API vira <see cref="DiscordErrorKind.Rejected"/>
+    /// com o <see cref="DiscordException.ErrorCode"/> da API (ex.: <c>invalid_credentials</c>, <c>email_not_verified</c>), para
+    /// a tela mostrar o texto no idioma do aplicativo.
+    /// </summary>
+    public async Task<T?> PostAnonymousAsync<T>(string path, object body, CancellationToken cancellationToken = default)
+        where T : class
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(BaseUri, path))
+        {
+            Content = JsonContent.Create(body, body.GetType()),
+        };
+        using var response = await SendCoreAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode)
+        {
+            return response.StatusCode == HttpStatusCode.Accepted && typeof(T) == typeof(object)
+                ? null
+                : await ReadJsonAsync<T>(response, cancellationToken).ConfigureAwait(false);
+        }
+
+        if ((int)response.StatusCode is (>= 400 and < 500 and not 426) or 503)
+        {
+            var error = await ReadErrorAsync(response, cancellationToken).ConfigureAwait(false);
+            if (error is { Code.Length: > 0 and <= 64 })
+            {
+                throw new DiscordException(DiscordErrorKind.Rejected, error.Message is { Length: > 0 and <= 300 } ? error.Message : error.Code)
+                {
+                    Source = ErrorSource.CentralApi,
+                    StatusCode = response.StatusCode,
+                    ErrorCode = error.Code,
+                }.WithTrace(TraceIdOf(response));
+            }
+
+            // O corpo já foi lido (sem código, ex.: uma API sem estas rotas): não dá para ler de novo.
+            throw CreateException(response, error);
+        }
+
+        throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task SignOutAsync(CancellationToken cancellationToken = default)
     {
         var token = _apiToken;
+        var wasEmail = IsEmailSession;
         ForgetSession();
+        if (_emailSessions is not null && (wasEmail || token is null))
+        {
+            // Sem token em memória a sessão salva pode nem ter sido carregada ainda: carrega para encerrá-la na API também.
+            token ??= (await LoadEmailSessionAsync(cancellationToken).ConfigureAwait(false))?.Token;
+            await _emailSessions.ClearAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (token is null)
         {
             return;
@@ -180,10 +287,45 @@ public sealed class CentralApiClient
         }
     }
 
+    private async Task<EmailSession?> LoadEmailSessionAsync(CancellationToken cancellationToken)
+    {
+        if (_emailSessions is null || await _emailSessions.LoadAsync(cancellationToken).ConfigureAwait(false) is not { } session)
+        {
+            return null;
+        }
+
+        if (session.ExpiresAtUtc > DateTimeOffset.UtcNow)
+        {
+            return session;
+        }
+
+        await _emailSessions.ClearAsync(CancellationToken.None).ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>A API recusou o token da conta com e-mail: apaga a sessão salva (se ainda for a mesma).</summary>
+    private async Task ForgetEmailSessionAsync(string token)
+    {
+        if (Interlocked.CompareExchange(ref _apiToken, null, token) != token)
+        {
+            return;
+        }
+
+        IsEmailSession = false;
+        CurrentUserId = null;
+        if (_emailSessions is not null && (await _emailSessions.LoadAsync(CancellationToken.None).ConfigureAwait(false))?.Token == token)
+        {
+            await _emailSessions.ClearAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        _logger.LogWarning("A API central recusou a sessão da conta com e-mail; é preciso entrar de novo.");
+    }
+
     public void ForgetSession()
     {
         _apiToken = null;
         CurrentUserId = null;
+        IsEmailSession = false;
     }
 
     public static List<Person> ToPeople(IEnumerable<UserDto>? users)
@@ -280,12 +422,37 @@ public sealed class CentralApiClient
             ? traceId
             : null;
 
-    private async Task<DiscordException> CreateExceptionAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
-        (await CreateExceptionCoreAsync(response, cancellationToken).ConfigureAwait(false)).WithTrace(TraceIdOf(response));
-
-    private async Task<DiscordException> CreateExceptionCoreAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private async Task<DiscordException> CreateExceptionAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var status = response.StatusCode;
+        // Só os 4xx (fora 401 e 429) têm um corpo de erro útil; o corpo só pode ser lido uma vez.
+        var status = (int)response.StatusCode;
+        var error = status is >= 400 and < 500 and not 401 and not 429
+            ? await ReadErrorAsync(response, cancellationToken).ConfigureAwait(false)
+            : null;
+        return CreateException(response, error);
+    }
+
+    /// <summary>
+    /// O corpo de erro da API (<see cref="ErrorResponse"/>), se houver. O stream da resposta só pode ser lido uma vez:
+    /// quem já leu passa o resultado ao <see cref="CreateException"/> em vez de ler de novo.
+    /// </summary>
+    private static async Task<ErrorResponse?> ReadErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<ErrorResponse>(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private DiscordException CreateException(HttpResponseMessage response, ErrorResponse? error) =>
+        CreateExceptionCore(response.StatusCode, error).WithTrace(TraceIdOf(response));
+
+    private DiscordException CreateExceptionCore(HttpStatusCode status, ErrorResponse? error)
+    {
         if (status == HttpStatusCode.Unauthorized)
         {
             return Error(DiscordErrorKind.Unauthorized, "A API central recusou a sessão.", status: status);
@@ -302,15 +469,6 @@ public sealed class CentralApiClient
         }
 
         // Erros 4xx trazem um texto próprio para exibição (ex.: "Vocês já são amigos.").
-        ErrorResponse? error = null;
-        try
-        {
-            error = await response.Content.ReadFromJsonAsync<ErrorResponse>(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is JsonException or HttpRequestException or NotSupportedException)
-        {
-        }
-
         if (status == HttpStatusCode.UpgradeRequired)
         {
             return ReportOutdated(error?.Message);

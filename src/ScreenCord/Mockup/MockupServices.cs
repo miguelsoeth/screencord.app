@@ -29,8 +29,97 @@ public static class MockupServiceCollectionExtensions
         services.AddSingleton<IScreenShareService, MockupScreenShareService>();
         services.AddSingleton<IApiHealthCheck, MockupApiHealthCheck>();
         services.AddSingleton<IUpdateFlow, MockupUpdateFlow>();
+        services.AddSingleton<IEmailAccountService, MockupEmailAccountService>();
         return services;
     }
+}
+
+/// <summary>
+/// Conta com e-mail no mockup: as contas ficam em memória (somem ao fechar), nenhum e-mail sai e qualquer código de
+/// 6 dígitos vale. As recusas têm os mesmos códigos da API, para a tela mostrar as mesmas mensagens.
+/// </summary>
+public sealed class MockupEmailAccountService : IEmailAccountService
+{
+    private sealed record Account(string Name, string Username, string Email, string Password)
+    {
+        public bool Verified { get; set; }
+
+        public string Password { get; set; } = Password;
+    }
+
+    private readonly List<Account> _accounts = [];
+    private Account? _session;
+
+    public Task<bool> HasSessionAsync(CancellationToken cancellationToken = default) => Task.FromResult(_session is not null);
+
+    public async Task<string> RegisterAsync(string name, string username, string email, string password, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(400, cancellationToken);
+        var user = EmailAccountRules.NormalizeUsername(username) ?? throw Rejected("invalid_username");
+        var address = EmailAccountRules.NormalizeEmail(email) ?? throw Rejected("invalid_email");
+        if (_accounts.Any(a => a.Email == address))
+        {
+            throw Rejected("email_taken");
+        }
+
+        if (_accounts.Any(a => a.Username == user))
+        {
+            throw Rejected("username_taken");
+        }
+
+        _accounts.Add(new Account(name, user, address, password));
+        return address;
+    }
+
+    public async Task VerifyAsync(string login, string code, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(300, cancellationToken);
+        var account = Find(login) is { } found && EmailAccountRules.IsValidCode(code) ? found : throw Rejected("invalid_code");
+        account.Verified = true;
+        _session = account;
+    }
+
+    public Task ResendCodeAsync(string login, CancellationToken cancellationToken = default) => Task.Delay(300, cancellationToken);
+
+    public async Task SignInAsync(string login, string password, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(400, cancellationToken);
+        var account = Find(login) is { } found && found.Password == password ? found : throw Rejected("invalid_credentials");
+        if (!account.Verified)
+        {
+            throw Rejected(EmailAccountService.NotVerified);
+        }
+
+        _session = account;
+    }
+
+    public Task ForgotPasswordAsync(string login, CancellationToken cancellationToken = default) => Task.Delay(300, cancellationToken);
+
+    public async Task ResetPasswordAsync(string login, string code, string newPassword, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(300, cancellationToken);
+        var account = Find(login) is { } found && EmailAccountRules.IsValidCode(code) ? found : throw Rejected("invalid_code");
+        account.Password = newPassword;
+        account.Verified = true;
+        _session = account;
+    }
+
+    public Task<UserProfile> GetProfileAsync(CancellationToken cancellationToken = default)
+    {
+        var account = _session ?? throw new DiscordException(DiscordErrorKind.Unauthorized, "Sem sessão no mockup.");
+        var avatar = AvatarUrlBuilder.Build(new DiscordUser { Id = "0", Discriminator = "0" });
+        return Task.FromResult(new UserProfile("0", account.Username, account.Name, "0", avatar, HasCustomAvatar: false));
+    }
+
+    private Account? Find(string login)
+    {
+        var email = EmailAccountRules.NormalizeEmail(login);
+        var username = EmailAccountRules.NormalizeUsername(login);
+        return _accounts.FirstOrDefault(a => a.Email == email || a.Username == username);
+    }
+
+    private static DiscordException Rejected(string code) =>
+        new(DiscordErrorKind.Rejected, code) { Source = ErrorSource.CentralApi, ErrorCode = code };
 }
 
 /// <summary>"Sobre" no mockup: a API responde na hora, sem rede.</summary>

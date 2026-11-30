@@ -57,7 +57,9 @@ public static class ServiceCollectionExtensions
                 UseCookies = false,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             });
+        services.AddSingleton<IEmailSessionStore>(_ => new DpapiEmailSessionStore());
         services.AddSingleton<CentralApiClient>();
+        services.AddSingleton<IEmailAccountService, EmailAccountService>();
         services.AddSingleton<IFriendsService, CentralFriendsService>();
         services.AddSingleton<IGroupsService, CentralGroupsService>();
         services.AddSingleton<GroupsRealtimeClient>();

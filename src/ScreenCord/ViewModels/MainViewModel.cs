@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ScreenCord.ViewModels;
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private readonly ISessionManager _session;
     private readonly IProfileService _profileService;
@@ -42,8 +42,10 @@ public sealed class MainViewModel : ObservableObject
         ILocalIdentityStore? localIdentity = null,
         IBrowserLauncher? browser = null,
         AboutViewModel? about = null,
-        IProfileSync? profileSync = null)
+        IProfileSync? profileSync = null,
+        IEmailAccountService? emailAccounts = null)
     {
+        _emailAccounts = emailAccounts;
         _profileSync = profileSync;
         _browser = browser;
         About = about;
@@ -67,6 +69,14 @@ public sealed class MainViewModel : ObservableObject
         CancelLocalCommand = new RelayCommand(() => IsLocalForm = false);
         ConfirmLocalCommand = new AsyncRelayCommand(ConfirmLocalAsync);
         OpenSupportCommand = new RelayCommand(OpenSupport, () => _browser is not null);
+
+        StartEmailCommand = new RelayCommand(() => OpenEmailStep(EmailStep.SignIn), () => ShowConnectButton && CanUseEmail);
+        ShowEmailSignInCommand = new RelayCommand(() => OpenEmailStep(EmailStep.SignIn));
+        ShowEmailRegisterCommand = new RelayCommand(() => OpenEmailStep(EmailStep.Register));
+        ShowEmailForgotCommand = new RelayCommand(() => OpenEmailStep(EmailStep.Forgot));
+        CancelEmailCommand = new RelayCommand(CancelEmail);
+        SubmitEmailCommand = new AsyncRelayCommand(SubmitEmailAsync, () => !IsEmailBusy);
+        ResendEmailCodeCommand = new AsyncRelayCommand(ResendEmailCodeAsync, () => !IsEmailBusy);
     }
 
     /// <summary>
@@ -84,8 +94,8 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Há um convite esperando o login (a tela inicial avisa).</summary>
     public bool HasPendingInvite => _pendingInviteLink is not null;
 
-    /// <summary>Texto de apoio da tela inicial; com um convite esperando, diz que ele abre depois de entrar.</summary>
-    public string LoginHintText => HasPendingInvite ? Strings.PendingInviteLoginHint : Strings.LoginHint;
+    /// <summary>Aviso na tela inicial quando há um convite esperando (ele abre depois de entrar); sem convite, nada.</summary>
+    public string? LoginHintText => HasPendingInvite ? Strings.PendingInviteLoginHint : null;
 
     private void DeliverPendingInvite()
     {
@@ -138,15 +148,26 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _isLocalSession, value))
             {
-                OnPropertyChanged(nameof(IsDiscordSession));
-                OnPropertyChanged(nameof(AccountStatusText));
+                OnSessionKindChanged();
             }
         }
     }
 
-    public bool IsDiscordSession => !IsLocalSession;
+    /// <summary>Conectado com a conta do Discord (o perfil se atualiza com ele).</summary>
+    public bool IsDiscordSession => !IsLocalSession && !IsEmailSession;
+
+    /// <summary>Conta na API central (Discord ou e-mail): tem amigos e grupos online.</summary>
+    public bool HasOnlineAccount => !IsLocalSession;
 
     public string AccountStatusText => IsLocalSession ? Strings.NoAccountLocalOnly : Strings.AccountConnected;
+
+    private void OnSessionKindChanged()
+    {
+        OnPropertyChanged(nameof(IsDiscordSession));
+        OnPropertyChanged(nameof(HasOnlineAccount));
+        OnPropertyChanged(nameof(AccountStatusText));
+        RefreshProfileCommand.NotifyCanExecuteChanged();
+    }
 
     /// <summary>A tela inicial mostra o campo de nome do "Usar sem conta".</summary>
     public bool IsLocalForm
@@ -261,7 +282,7 @@ public sealed class MainViewModel : ObservableObject
 
     public bool ShowLogin => !IsInitializing && !IsConnected;
 
-    public bool ShowConnectButton => ShowLogin && !IsSigningIn && !IsLocalForm;
+    public bool ShowConnectButton => ShowLogin && !IsSigningIn && !IsLocalForm && !IsEmailForm;
 
     public UserProfile? Profile
     {
@@ -296,7 +317,15 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
-            if (await _session.HasSessionAsync())
+            if (_emailAccounts is not null && await _emailAccounts.HasSessionAsync())
+            {
+                // Conta com e-mail: o token da API está salvo, então entra direto.
+                IsEmailSession = true;
+                IsConnected = true;
+                IsInitializing = false;
+                await LoadConnectedDataAsync();
+            }
+            else if (await _session.HasSessionAsync())
             {
                 IsConnected = true;
                 IsInitializing = false;
@@ -427,15 +456,19 @@ public sealed class MainViewModel : ObservableObject
 
         // A conexão em tempo real fecha antes, e a sessão da API central é encerrada enquanto ainda há um token para identificá-la.
         await Groups.SignOutAsync();
+        // Encerra a sessão na API (e, na conta com e-mail, apaga a sessão salva).
         await Friends.SignOutAsync();
 
-        try
+        if (!IsEmailSession)
         {
-            await _session.SignOutAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Falha ao encerrar a sessão ({ExceptionType}).", ex.GetType().Name);
+            try
+            {
+                await _session.SignOutAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Falha ao encerrar a sessão ({ExceptionType}).", ex.GetType().Name);
+            }
         }
 
         ResetToSignedOut();
@@ -472,7 +505,9 @@ public sealed class MainViewModel : ObservableObject
         _isLoadingProfile = true;
         try
         {
-            Profile = await _profileService.GetProfileAsync();
+            Profile = IsEmailSession && _emailAccounts is not null
+                ? await _emailAccounts.GetProfileAsync()
+                : await _profileService.GetProfileAsync();
             // Nas salas locais, quem tem conta aparece com o nome e a foto do Discord.
             _localRooms?.SetIdentity(Profile.DisplayName, Profile.Id, Profile.AvatarHash);
             return true;
@@ -523,6 +558,7 @@ public sealed class MainViewModel : ObservableObject
     {
         Profile = null;
         IsLocalSession = false;
+        IsEmailSession = false;
         if (_localRooms is not null)
         {
             _localRooms.IsLocalOnly = false;
@@ -539,7 +575,9 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowLogin));
         OnPropertyChanged(nameof(ShowConnectButton));
         OnPropertyChanged(nameof(ShowLocalLink));
+        OnPropertyChanged(nameof(ShowEmailLink));
         StartLocalCommand.NotifyCanExecuteChanged();
+        StartEmailCommand.NotifyCanExecuteChanged();
         ConnectCommand.NotifyCanExecuteChanged();
         CancelConnectCommand.NotifyCanExecuteChanged();
         RefreshProfileCommand.NotifyCanExecuteChanged();
