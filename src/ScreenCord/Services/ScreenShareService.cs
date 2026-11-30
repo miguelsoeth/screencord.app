@@ -685,7 +685,8 @@ public sealed class ScreenShareService : IScreenShareService
     {
         private readonly MediaSocket _socket;
         private readonly H264Decoder _decoder;
-        private readonly AudioPlayer? _audio;
+        private readonly ViewerAudio _audio;
+        private readonly bool _announcedAudio;
         private readonly ILogger _logger;
         private static readonly TimeSpan KeyframeWait = TimeSpan.FromSeconds(1.5);
 
@@ -701,21 +702,12 @@ public sealed class ScreenShareService : IScreenShareService
             _socket = socket;
             _decoder = decoder;
             _logger = logger;
-            HasAudio = hasAudio;
-            ErrorContext.ViewerOpened();
-            if (hasAudio)
-            {
-                try
-                {
-                    _audio = new AudioPlayer();
-                }
-                catch (Exception ex)
-                {
-                    HasAudio = false;
-                    _logger.LogWarning("Saída de áudio indisponível ({ExceptionType}).", ex.GetType().Name);
-                }
-            }
+            _announcedAudio = hasAudio;
 
+            // A saída abre no primeiro pacote de áudio, e não só quando a transmissão começou com áudio: quem
+            // compartilha pode ligá-lo depois, trocando as configurações, sem que esta conexão recomece.
+            _audio = new ViewerAudio(() => new AudioPlayer(), logger);
+            ErrorContext.ViewerOpened();
             _socket.PacketReceived += OnPacket;
             _socket.Closed += reason => Ended?.Invoke(this, reason);
             _socket.Start();
@@ -728,30 +720,18 @@ public sealed class ScreenShareService : IScreenShareService
 
         public event EventHandler<string?>? Ended;
 
-        public bool HasAudio { get; }
+        public bool HasAudio => (_announcedAudio || _audio.IsPlaying) && !_audio.HasFailed;
 
         public float Volume
         {
-            get => _audio?.Volume ?? 0;
-            set
-            {
-                if (_audio is not null)
-                {
-                    _audio.Volume = value;
-                }
-            }
+            get => _audio.Volume;
+            set => _audio.Volume = value;
         }
 
         public bool IsMuted
         {
-            get => _audio?.IsMuted ?? true;
-            set
-            {
-                if (_audio is not null)
-                {
-                    _audio.IsMuted = value;
-                }
-            }
+            get => _audio.IsMuted;
+            set => _audio.IsMuted = value;
         }
 
         public bool IsVideoPaused
@@ -792,14 +772,14 @@ public sealed class ScreenShareService : IScreenShareService
                 _decoder.Dispose();
             }
 
-            _audio?.Dispose();
+            _audio.Dispose();
         }
 
         private void OnPacket(byte type, byte flags, long timestamp, ReadOnlyMemory<byte> payload)
         {
             if (type == Contracts.MediaContract.Audio)
             {
-                _audio?.Enqueue(payload.Span);
+                _audio.Enqueue(payload.Span);
                 return;
             }
 
