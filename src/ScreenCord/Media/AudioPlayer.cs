@@ -8,7 +8,7 @@ namespace ScreenCord.Media;
 /// Toca o áudio Opus de um compartilhamento. Mantém pouco áudio em espera: se acumular atraso (rede
 /// irregular), descarta o excesso para continuar perto do vídeo.
 /// </summary>
-public sealed class AudioPlayer : IDisposable
+public sealed class AudioPlayer : IAudioOutput
 {
     private static readonly TimeSpan MaxBuffered = TimeSpan.FromMilliseconds(300);
 
