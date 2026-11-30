@@ -98,6 +98,13 @@ Versões antigas não são apagadas: são arquivadas com `release-status.ps1`, q
 - A escolha fica em `HKCU\Software\ScreenCord\Language` (`pt`, `en`, `es`). O instalador mostra a tela "Idioma" na primeira instalação, grava o mesmo valor e o lê de volta nas atualizações (inclusive a automática). Sem valor, vale o idioma do Windows (senão, inglês).
 - Os testes rodam em português (o padrão do `Loc`). Testes que trocam o idioma ficam na coleção `LanguageCollection`, que não roda em paralelo; o `LocalizationTests` confere que toda chave do XAML existe e que as três línguas têm os mesmos `{0}`.
 
+## Contas
+
+- Três jeitos de entrar: Discord (OAuth2; o token do Discord é trocado por uma sessão da API a cada abertura), **conta com e-mail** (sem Discord, na API) e "Usar sem conta" (só salas locais, sem API).
+- Conta com e-mail: `EmailAccountService` + `MainViewModel.Email.cs` (passos `EmailStep`: entrar, criar conta, código de confirmação, recuperação). Rotas `/auth/email/*` da API; recusas chegam como `DiscordException` `Rejected` com o `ErrorCode` da API, e a tela traduz pelo código (o texto da API é só em português). O token da API fica salvo com DPAPI (`IEmailSessionStore`, `email-session.dat`), porque sem a senha não há como entrar de novo; um 401 apaga a sessão salva. Senha, código e token nunca vão para log.
+- Nos DTOs, `Kind` diz o tipo da conta (`AccountKind`, ausente = Discord) e a conta com e-mail vem com `DiscordId` "0" (foto padrão); versões antigas do app a mostram como uma conta do Discord sem foto.
+- Ao mudar o que a conta com e-mail guarda ou envia, atualize os termos (`License.rtf`) e o README.
+
 ## Salas locais
 
 - Ficam em `src/ScreenCord/Local`: funcionam sem a API (e sem conta do Discord, no "Usar sem conta"). A tela de grupos usa o `RoutedGroupsRealtime`, que manda entrar, sair e anunciar compartilhamento para a API ou para a sala local conforme o grupo; os amigos usam só a conexão da API (`ApiRealtime`).

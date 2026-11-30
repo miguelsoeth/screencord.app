@@ -154,6 +154,44 @@ public static class Motion
         AnimateTransform(element, kind, entering: false, startHidden: false);
     }
 
+    /// <summary>
+    /// Faz o elemento (já visível) entrar de novo, como se tivesse acabado de aparecer: para quando o conteúdo dele muda
+    /// no lugar (ex.: o passo de um formulário).
+    /// </summary>
+    public static void Replay(FrameworkElement element, MotionKind kind = MotionKind.Reveal)
+    {
+        if (element.Visibility == Visibility.Visible && element.IsVisible && Enabled)
+        {
+            Show(element, kind, startHidden: true);
+        }
+    }
+
+    /// <summary>Leva um tamanho ou posição até <paramref name="to"/> com a mesma curva das entradas (na hora, sem animações).</summary>
+    public static void AnimateTo(UIElement element, DependencyProperty property, double to)
+    {
+        if (!Enabled || !element.IsVisible)
+        {
+            element.BeginAnimation(property, null);
+            element.SetValue(property, to);
+            return;
+        }
+
+        element.BeginAnimation(property, Animation(null, to, ShowDuration, EaseOut));
+    }
+
+    /// <inheritdoc cref="AnimateTo(UIElement, DependencyProperty, double)"/>
+    public static void AnimateTo(UIElement element, DependencyProperty property, Thickness to)
+    {
+        if (!Enabled || !element.IsVisible)
+        {
+            element.BeginAnimation(property, null);
+            element.SetValue(property, to);
+            return;
+        }
+
+        element.BeginAnimation(property, new ThicknessAnimation { To = to, Duration = ShowDuration, EasingFunction = EaseOut });
+    }
+
     private static int NextGeneration(DependencyObject element)
     {
         var generation = (int)element.GetValue(GenerationProperty) + 1;

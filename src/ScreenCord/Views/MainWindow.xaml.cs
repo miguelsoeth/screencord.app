@@ -93,6 +93,34 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(() => LocalNameBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
             }
+
+            if (e.PropertyName == nameof(MainViewModel.EmailStep))
+            {
+                // Mascote encolhe no formulário de e-mail; trocar de passo (entrar → criar conta...) entra de novo, animado.
+                var previous = _lastEmailStep;
+                _lastEmailStep = viewModel.EmailStep;
+                UpdateLoginHeader(viewModel.EmailStep != EmailStep.None);
+                if (previous != EmailStep.None && viewModel.EmailStep != EmailStep.None && previous != viewModel.EmailStep)
+                {
+                    Motion.Replay(EmailForm);
+                }
+            }
+
+            // Conta com e-mail: foco no primeiro campo de cada passo.
+            if (e.PropertyName == nameof(MainViewModel.EmailStep) && viewModel.EmailStep != EmailStep.None)
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var target = viewModel.EmailStep switch
+                    {
+                        EmailStep.Register => EmailNameBox,
+                        EmailStep.Verify or EmailStep.Reset => EmailCodeBox,
+                        _ => EmailLoginBox,
+                    };
+                    target.Focus();
+                    target.CaretIndex = target.Text.Length;
+                }, System.Windows.Threading.DispatcherPriority.Input);
+            }
         };
 
         Loaded += async (_, _) => await viewModel.InitializeAsync();
@@ -477,6 +505,17 @@ public partial class MainWindow : Window
 
         /// <summary>Quando a tela foi aberta (maior = mais recente); a menor sai quando falta lugar.</summary>
         public long Order { get; set; }
+    }
+
+    private EmailStep _lastEmailStep;
+
+    /// <summary>No formulário de e-mail, o mascote fica a ~70% e o espaço em volta diminui, para os campos caberem no cartão.</summary>
+    private void UpdateLoginHeader(bool compact)
+    {
+        Motion.AnimateTo(LoginMascot, WidthProperty, compact ? 120 : 172);
+        Motion.AnimateTo(LoginMascot, HeightProperty, compact ? 88 : 126);
+        Motion.AnimateTo(LoginMascot, MarginProperty, new Thickness(0, 0, 0, compact ? 6 : 14));
+        Motion.AnimateTo(LoginWordmark, MarginProperty, new Thickness(0, 0, 0, compact ? 10 : 20));
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
